@@ -2,6 +2,8 @@
 
 const { test } = require('node:test')
 const { createHash } = require('node:crypto')
+const http = require('node:http')
+const { Readable } = require('node:stream')
 const generic = require('./generic')
 const fnv1a = require('../fnv1a')
 const Fastify = require('fastify')
@@ -54,3 +56,98 @@ test('hashFn -> fnv1a', (t) => generic(t, {
 test('default -> sha1', (t) => generic(t, {}, (body) => {
   return '"' + createHash('sha1').update(body).digest().toString('base64') + '"'
 }))
+
+async function injectRaw (app, path, headers = {}) {
+  await app.listen({ port: 0 })
+  const { port } = app.server.address()
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const req = http.get({ port, path, headers }, (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () => {
+          resolve({
+            body: Buffer.concat(chunks).toString(),
+            headers: res.headers,
+            statusCode: res.statusCode,
+            trailers: res.trailers
+          })
+        })
+      })
+      req.on('error', reject)
+    })
+  } finally {
+    await app.close()
+  }
+}
+
+test('trailer option sends generated etag as a trailer', async (t) => {
+  const app = Fastify()
+  await app.register(Etag, { trailer: true })
+  app.get('/', async () => 'hello')
+
+  const res = await injectRaw(app, '/')
+  const expected = '"' + createHash('sha1').update('hello').digest('base64') + '"'
+
+  t.assert.strictEqual(res.statusCode, 200)
+  t.assert.strictEqual(res.body, 'hello')
+  t.assert.strictEqual(res.headers.etag, undefined)
+  t.assert.strictEqual(res.trailers.etag, expected)
+})
+
+test('trailer option does not overwrite an existing etag trailer', async (t) => {
+  const app = Fastify()
+  await app.register(Etag, { trailer: true })
+  app.get('/', async (_req, reply) => {
+    reply.trailer('etag', (_reply, _payload, done) => done(null, '"custom"'))
+    return 'hello'
+  })
+
+  const res = await injectRaw(app, '/')
+
+  t.assert.strictEqual(res.statusCode, 200)
+  t.assert.strictEqual(res.body, 'hello')
+  t.assert.strictEqual(res.trailers.etag, '"custom"')
+})
+
+test('trailer option sends a header instead of a trailer for a matching 304 response', async (t) => {
+  const app = Fastify()
+  await app.register(Etag, { trailer: true })
+  app.get('/', async () => 'hello')
+
+  const etag = '"' + createHash('sha1').update('hello').digest('base64') + '"'
+  const res = await injectRaw(app, '/', { 'if-none-match': etag })
+
+  t.assert.strictEqual(res.statusCode, 304)
+  t.assert.strictEqual(res.body, '')
+  t.assert.strictEqual(res.headers.etag, etag)
+  t.assert.strictEqual(res.trailers.etag, undefined)
+})
+
+test('trailer option hashes streaming responses', async (t) => {
+  const app = Fastify()
+  await app.register(Etag, { trailer: true })
+  app.get('/', async () => Readable.from(['hello', ' ', 'world']))
+
+  const res = await injectRaw(app, '/')
+  const expected = '"' + createHash('sha1').update('hello world').digest('base64') + '"'
+
+  t.assert.strictEqual(res.statusCode, 200)
+  t.assert.strictEqual(res.body, 'hello world')
+  t.assert.strictEqual(res.headers.etag, undefined)
+  t.assert.strictEqual(res.trailers.etag, expected)
+})
+
+test('trailer option supports a custom hash function for streaming responses', async (t) => {
+  const app = Fastify()
+  await app.register(Etag, { hashFn: Etag.fnv1a, trailer: true })
+  app.get('/', async () => Readable.from(['hello', ' ', 'world']))
+
+  const res = await injectRaw(app, '/')
+  const expected = '"' + fnv1a('hello world').toString(36) + '"'
+
+  t.assert.strictEqual(res.statusCode, 200)
+  t.assert.strictEqual(res.body, 'hello world')
+  t.assert.strictEqual(res.trailers.etag, expected)
+})
