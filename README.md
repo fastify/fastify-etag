@@ -58,6 +58,7 @@ app.listen(3000)
 * `algorithm`: all hashing algorithms the Node.js [`crypto`](https://nodejs.org/api/crypto.html) module supports. Default: `'sha1'`. (`'fnv1a'` is deprecated; use `hashFn: Etag.fnv1a` instead.)
 * `hashFn`: function used to generate ETags (called with `string` or `Buffer` payload; return an unquoted hash string). When provided, `algorithm` option will be ignored. Default: `undefined`.
 * `weak`: generates weak ETags by default. Default: `false`.
+* `trailer`: sends the generated ETag as an HTTP trailer instead of a response header. Streaming responses are hashed incrementally when using a Node.js crypto `algorithm`; a custom `hashFn` requires buffering the stream because it only accepts the complete payload. Automatic 304 responses are not possible for generated stream ETags because the digest is only known after the response body has been sent. Default: `false`.
 
 ### Use custom hash function
 
