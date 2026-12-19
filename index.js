@@ -82,7 +82,7 @@ async function fastifyEtag (app, { algorithm, hashFn, weak, replyWith304 = true 
 }
 
 module.exports = fp(fastifyEtag, {
-  fastify: '5.x',
+  fastify: '6.x',
   name: '@fastify/etag'
 })
 module.exports.default = fastifyEtag
