@@ -1,6 +1,6 @@
 {
   "name": "@fastify/etag",
-  "version": "6.2.2",
+  "version": "7.0.0-rc.0",
   "description": "Automatically generate etags for HTTP responses, for Fastify",
   "main": "index.js",
   "type": "commonjs",
